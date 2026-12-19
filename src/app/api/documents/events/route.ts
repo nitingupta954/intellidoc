@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const HEARTBEAT_INTERVAL_MS = 20_000;
+const VERCEL_STREAM_MAX_MS = 50_000;
 
 function formatSseFrame(input: {
   id?: string;
@@ -96,6 +97,7 @@ export async function GET(req: Request) {
       let closed = false;
       let unsubscribe: (() => void) | null = null;
       let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+      let maxDurationTimer: ReturnType<typeof setTimeout> | null = null;
 
       const sendRaw = (chunk: string) => {
         if (closed) return;
@@ -112,6 +114,10 @@ export async function GET(req: Request) {
         if (heartbeatTimer) {
           clearInterval(heartbeatTimer);
           heartbeatTimer = null;
+        }
+        if (maxDurationTimer) {
+          clearTimeout(maxDurationTimer);
+          maxDurationTimer = null;
         }
         if (unsubscribe) {
           const fn = unsubscribe;
@@ -134,10 +140,10 @@ export async function GET(req: Request) {
         return;
       }
 
-      // Instruct EventSource to reconnect in 3s on transient drops
-      sendRaw("retry: 3000\n\n");
+      // Instruct EventSource to reconnect cleanly on transient drops
+      sendRaw("retry: 2000\n\n");
 
-      const handleEvent = (event: DocumentSseEvent) => {
+      const emitEvent = (event: DocumentSseEvent) => {
         if (documentId && event.documentId !== documentId) return;
         if (
           knowledgeBaseId &&
@@ -158,7 +164,7 @@ export async function GET(req: Request) {
       // Subscribe before querying the initial snapshot so updates in between are never missed.
       unsubscribe = await subscribeWorkspaceDocumentEvents(
         workspaceId as string,
-        handleEvent
+        emitEvent
       );
 
       if (closed) {
@@ -167,16 +173,16 @@ export async function GET(req: Request) {
       }
 
       try {
-        const snapshotWhere: {
+        const where: {
           workspaceId: string;
           id?: string;
           knowledgeBaseId?: string;
         } = { workspaceId: workspaceId as string };
-        if (documentId) snapshotWhere.id = documentId;
-        if (knowledgeBaseId) snapshotWhere.knowledgeBaseId = knowledgeBaseId;
+        if (documentId) where.id = documentId;
+        if (knowledgeBaseId) where.knowledgeBaseId = knowledgeBaseId;
 
         const snapshotDocs = await db.document.findMany({
-          where: snapshotWhere,
+          where,
           orderBy: { createdAt: "desc" },
           include: {
             user: {
@@ -203,6 +209,11 @@ export async function GET(req: Request) {
       heartbeatTimer = setInterval(() => {
         sendRaw(": keepalive\n\n");
       }, HEARTBEAT_INTERVAL_MS);
+
+      // On Vercel serverless, close cleanly before maxDuration (60s) so EventSource auto-reconnects without 504 timeouts.
+      if (process.env.VERCEL) {
+        maxDurationTimer = setTimeout(closeStream, VERCEL_STREAM_MAX_MS);
+      }
     },
     cancel() {
       cleanup?.();

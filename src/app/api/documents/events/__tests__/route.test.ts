@@ -79,7 +79,7 @@ describe("GET /api/documents/events", () => {
       expect(chunk.done).toBe(false);
       buffer += decoder.decode(chunk.value, { stream: true });
     }
-    expect(buffer).toContain("retry: 3000");
+    expect(buffer).toContain("retry: 2000");
     expect(buffer).toContain('"progress":10');
 
     await publishDocumentEvent({

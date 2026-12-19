@@ -60,17 +60,19 @@ export function useDocuments() {
     }
   }, [activeWorkspaceId]);
 
-  const fetchDocuments = useCallback(async (silent = false) => {
+  const fetchDocuments = useCallback(async () => {
     if (!activeWorkspaceId) return;
     try {
-      if (!silent) setLoadingDocs(true);
+      setLoadingDocs(true);
       const res = await fetch(`/api/documents?workspaceId=${activeWorkspaceId}`);
       const data = await res.json();
-      if (data.documents) setDocuments(data.documents);
+      if (data.documents) {
+        setDocuments(data.documents);
+      }
     } catch (error) {
       console.error("Failed to fetch documents", error);
     } finally {
-      if (!silent) setLoadingDocs(false);
+      setLoadingDocs(false);
     }
   }, [activeWorkspaceId]);
 
@@ -195,6 +197,21 @@ export function useDocuments() {
           throw new Error("Failed to complete upload process");
         }
 
+        const completeData = await completeRes.json().catch(() => null);
+        if (completeData?.document) {
+          setDocuments((prev) =>
+            mergeDocumentEvent(prev, {
+              eventId: `upload-${completeData.document.id}`,
+              type: "created",
+              workspaceId: completeData.document.workspaceId,
+              knowledgeBaseId: completeData.document.knowledgeBaseId ?? null,
+              documentId: completeData.document.id,
+              document: completeData.document,
+              timestamp: new Date().toISOString(),
+            })
+          );
+        }
+
         setUploadQueue(prev => prev.map((q, idx) => idx === i ? { ...q, status: 'done', progress: 100 } : q));
       } catch (error) {
         console.error(error);
@@ -209,7 +226,6 @@ export function useDocuments() {
       }
     }
 
-    await fetchDocuments(true);
     setIsUploading(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
