@@ -22,23 +22,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Progress } from "@/components/ui/progress";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  type DocumentStatusRecord,
-  getDocumentProgress,
-  isDocumentCancelled,
-  isDocumentError,
-  isDocumentIndexed,
-  isDocumentProcessing,
-  normalizeDocumentStatus,
-} from "@/lib/document-status";
 import { formatDate, formatFileName, formatFileSize, formatMimeType } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 interface DocumentTableProps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,58 +51,25 @@ export function getDocumentName(doc: {
   );
 }
 
-export { isDocumentIndexed };
+export function isDocumentIndexed(doc: { status?: string | null }): boolean {
+  const status = String(doc.status || "").toUpperCase();
+  return ["INDEXED", "READY", "COMPLETE", "COMPLETED"].includes(status);
+}
 
-export function DocumentStatus({ doc }: { doc: DocumentStatusRecord }) {
-  const status = normalizeDocumentStatus(doc.status);
-  const isError = isDocumentError(doc);
-  const isCancelled = isDocumentCancelled(doc);
-  const isProcessing = isDocumentProcessing(doc);
+export function DocumentStatus({ doc }: { doc: any }) {
+  const status = String(doc.status || "").toUpperCase();
+  const isError = ["ERROR", "FAILED", "CANCELLED", "CANCELED"].includes(status);
+  const isProcessing = ["UPLOADED", "PROCESSING", "PENDING", "INGESTING"].includes(status);
   const isIndexed = isDocumentIndexed(doc);
-
-  if (isProcessing) {
-    const progress = getDocumentProgress(doc);
-    const isQueued = progress === 0;
-    const step =
-      typeof doc.currentStep === "string" && doc.currentStep.trim()
-        ? doc.currentStep.trim()
-        : null;
-    const stepLabel = step || (isQueued ? "Queued" : "Processing…");
-    const badgeLabel = progress > 0 ? `Processing ${progress}%` : "Queued";
-
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div className="inline-flex max-w-[155px] cursor-help flex-col gap-1.5">
-            <StatusBadge status="processing" label={badgeLabel} />
-            <Progress
-              value={progress}
-              indeterminate={isQueued}
-              aria-label={`Processing progress: ${progress}%`}
-              aria-valuetext={`${progress}% — ${stepLabel}`}
-              className="h-1 w-28 min-w-[52px]"
-              indicatorClassName="bg-warning"
-            />
-            <span className="truncate text-[11px] leading-tight text-muted-foreground">
-              {stepLabel}
-            </span>
-          </div>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="max-w-xs">
-          {stepLabel} ({progress}%)
-        </TooltipContent>
-      </Tooltip>
-    );
-  }
 
   const badge = isIndexed ? (
     <StatusBadge status="indexed" label="Indexed" />
-  ) : isCancelled ? (
-    <StatusBadge status="cancelled" label="Cancelled" />
+  ) : isProcessing ? (
+    <StatusBadge status="processing" label="Processing" />
   ) : isError ? (
     <StatusBadge status="failed" label="Error" />
   ) : (
-    <StatusBadge status={status || "unknown"} />
+    <StatusBadge status={doc.status || "unknown"} />
   );
 
   if (!isError || !doc.errorMessage) return badge;
@@ -136,7 +92,7 @@ export function DocumentActions({
   align = "end",
   showChat = false,
 }: {
-  doc: DocumentStatusRecord;
+  doc: any;
   onDelete: (id: string) => void;
   align?: "start" | "end";
   showChat?: boolean;
@@ -207,19 +163,14 @@ export function DocumentTable({
   const router = useRouter();
 
   return (
-    <div
-      tabIndex={0}
-      role="region"
-      aria-label="Documents table"
-      className="hidden overflow-x-auto rounded-xl border border-border bg-card shadow-card md:block"
-    >
+    <div className="hidden overflow-x-auto rounded-xl border border-border bg-card shadow-card md:block">
       <table className="w-full min-w-[980px] table-fixed text-left text-sm">
         <colgroup>
-          <col className="w-[25%]" />
+          <col className="w-[27%]" />
           <col className="w-[9%]" />
           <col className="w-[9%]" />
           <col className="w-[16%]" />
-          <col className="w-[15%]" />
+          <col className="w-[13%]" />
           <col className="w-[11%]" />
           <col className="w-[15%]" />
         </colgroup>
@@ -269,10 +220,7 @@ export function DocumentTable({
             return (
               <tr
                 key={doc.id}
-                className={cn(
-                  "group cursor-pointer transition-colors hover:bg-muted/40",
-                  deletingId === doc.id && "pointer-events-none opacity-50"
-                )}
+                className="group cursor-pointer transition-colors hover:bg-muted/40"
                 onClick={(e) => {
                   // Don't navigate if click came from the actions column
                   const actionsCell = (e.currentTarget as HTMLElement).querySelector(

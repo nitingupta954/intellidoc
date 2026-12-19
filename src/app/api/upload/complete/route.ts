@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { createDocumentRecord } from "@/actions/documents";
-import { publishDocumentEvent } from "@/lib/document-events";
 import { publishDocumentJob } from "@/lib/rabbitmq";
 import {
   getUploadMimeType,
@@ -75,13 +74,6 @@ export async function POST(req: Request) {
     }
 
     const document = dbRecord.data;
-
-    await publishDocumentEvent({
-      type: "created",
-      workspaceId: document.workspaceId,
-      documentId: document.id,
-      document,
-    });
 
     // Trigger RabbitMQ Job
     try {

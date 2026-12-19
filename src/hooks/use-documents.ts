@@ -4,12 +4,6 @@ import { useCallback, useState, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { useWorkspaceStore } from "@/store/workspace-store";
 import { UploadQueueItem } from "@/components/documents/upload-section";
-import { useDocumentEvents } from "@/hooks/use-document-events";
-import {
-  applyDocumentSnapshot,
-  isDocumentProcessing,
-  mergeDocumentEvent,
-} from "@/lib/document-status";
 import { formatFileSize } from "@/lib/format";
 import {
   isAcceptedUploadName,
@@ -60,19 +54,17 @@ export function useDocuments() {
     }
   }, [activeWorkspaceId]);
 
-  const fetchDocuments = useCallback(async () => {
+  const fetchDocuments = useCallback(async (silent = false) => {
     if (!activeWorkspaceId) return;
     try {
-      setLoadingDocs(true);
+      if (!silent) setLoadingDocs(true);
       const res = await fetch(`/api/documents?workspaceId=${activeWorkspaceId}`);
       const data = await res.json();
-      if (data.documents) {
-        setDocuments(data.documents);
-      }
+      if (data.documents) setDocuments(data.documents);
     } catch (error) {
       console.error("Failed to fetch documents", error);
     } finally {
-      setLoadingDocs(false);
+      if (!silent) setLoadingDocs(false);
     }
   }, [activeWorkspaceId]);
 
@@ -99,25 +91,16 @@ export function useDocuments() {
     setCurrentFolderId(null);
   }, [activeWorkspaceId, fetchDocuments, fetchFolders]);
 
-  const hasProcessingDocs =
-    isUploading || documents.some((doc) => isDocumentProcessing(doc));
+  useEffect(() => {
+    const hasProcessingDocs = documents.some(doc => doc.status === 'UPLOADED' || doc.status === 'PROCESSING');
+    if (!hasProcessingDocs) return;
 
-  useDocumentEvents({
-    workspaceId: activeWorkspaceId,
-    enabled: Boolean(activeWorkspaceId) && hasProcessingDocs,
-    onSnapshot: (snapshotDocs) => {
-      setDocuments((prev) => applyDocumentSnapshot(prev, snapshotDocs));
-    },
-    onCreated: (event) => {
-      setDocuments((prev) => mergeDocumentEvent(prev, event));
-    },
-    onUpdated: (event) => {
-      setDocuments((prev) => mergeDocumentEvent(prev, event));
-    },
-    onDeleted: (event) => {
-      setDocuments((prev) => mergeDocumentEvent(prev, event));
-    },
-  });
+    const interval = setInterval(() => {
+      fetchDocuments(true);
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [documents, fetchDocuments]);
 
   const uploadFiles = async (files: File[]) => {
     if (!files.length || !activeWorkspaceId) return;
@@ -197,21 +180,6 @@ export function useDocuments() {
           throw new Error("Failed to complete upload process");
         }
 
-        const completeData = await completeRes.json().catch(() => null);
-        if (completeData?.document) {
-          setDocuments((prev) =>
-            mergeDocumentEvent(prev, {
-              eventId: `upload-${completeData.document.id}`,
-              type: "created",
-              workspaceId: completeData.document.workspaceId,
-              knowledgeBaseId: completeData.document.knowledgeBaseId ?? null,
-              documentId: completeData.document.id,
-              document: completeData.document,
-              timestamp: new Date().toISOString(),
-            })
-          );
-        }
-
         setUploadQueue(prev => prev.map((q, idx) => idx === i ? { ...q, status: 'done', progress: 100 } : q));
       } catch (error) {
         console.error(error);
@@ -226,6 +194,7 @@ export function useDocuments() {
       }
     }
 
+    await fetchDocuments(true);
     setIsUploading(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
