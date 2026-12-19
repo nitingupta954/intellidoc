@@ -4,6 +4,12 @@ import { useCallback, useState, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { useWorkspaceStore } from "@/store/workspace-store";
 import { UploadQueueItem } from "@/components/documents/upload-section";
+import { useDocumentEvents } from "@/hooks/use-document-events";
+import {
+  applyDocumentSnapshot,
+  isDocumentProcessing,
+  mergeDocumentEvent,
+} from "@/lib/document-status";
 import { formatFileSize } from "@/lib/format";
 import {
   isAcceptedUploadName,
@@ -91,16 +97,25 @@ export function useDocuments() {
     setCurrentFolderId(null);
   }, [activeWorkspaceId, fetchDocuments, fetchFolders]);
 
-  useEffect(() => {
-    const hasProcessingDocs = documents.some(doc => doc.status === 'UPLOADED' || doc.status === 'PROCESSING');
-    if (!hasProcessingDocs) return;
+  const hasProcessingDocs =
+    isUploading || documents.some((doc) => isDocumentProcessing(doc));
 
-    const interval = setInterval(() => {
-      fetchDocuments(true);
-    }, 3000);
-
-    return () => clearInterval(interval);
-  }, [documents, fetchDocuments]);
+  useDocumentEvents({
+    workspaceId: activeWorkspaceId,
+    enabled: Boolean(activeWorkspaceId) && hasProcessingDocs,
+    onSnapshot: (snapshotDocs) => {
+      setDocuments((prev) => applyDocumentSnapshot(prev, snapshotDocs));
+    },
+    onCreated: (event) => {
+      setDocuments((prev) => mergeDocumentEvent(prev, event));
+    },
+    onUpdated: (event) => {
+      setDocuments((prev) => mergeDocumentEvent(prev, event));
+    },
+    onDeleted: (event) => {
+      setDocuments((prev) => mergeDocumentEvent(prev, event));
+    },
+  });
 
   const uploadFiles = async (files: File[]) => {
     if (!files.length || !activeWorkspaceId) return;

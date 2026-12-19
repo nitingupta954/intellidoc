@@ -92,6 +92,11 @@ export async function createDocumentRecord(data: {
         knowledgeBaseId: data.knowledgeBaseId || null,
         folderId: data.folderId || null,
       },
+      include: {
+        user: {
+          select: { name: true, email: true },
+        },
+      },
     });
     
     revalidatePath("/documents");

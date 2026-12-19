@@ -217,6 +217,15 @@
   }
 }
 
+@keyframes progress-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100cqi);
+  }
+}
+
 @layer utilities {
   .glass {
     background: var(--card);
@@ -231,6 +240,10 @@
 
   .glass-panel:hover {
     border-color: color-mix(in oklab, var(--border), var(--foreground) 12%);
+  }
+
+  .animate-progress-indeterminate {
+    animation: progress-indeterminate 1.4s ease-in-out infinite;
   }
 }
 

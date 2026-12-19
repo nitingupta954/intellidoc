@@ -4,6 +4,12 @@ import { useState, useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
 import { useWorkspaceStore } from "@/store/workspace-store";
 import { toast } from "sonner";
+import { useDocumentEvents } from "@/hooks/use-document-events";
+import {
+  applyDocumentSnapshot,
+  isDocumentProcessing,
+  mergeDocumentEvent,
+} from "@/lib/document-status";
 
 export function useKbDetails() {
   const params = useParams();
@@ -65,17 +71,26 @@ export function useKbDetails() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorkspaceId, id]);
 
-  useEffect(() => {
-    const hasProcessingDocs = documents.some(doc => doc.status === 'UPLOADED' || doc.status === 'PROCESSING');
-    if (!hasProcessingDocs) return;
+  const hasProcessingDocs =
+    isUploading || documents.some((doc) => isDocumentProcessing(doc));
 
-    const interval = setInterval(() => {
-      fetchDocuments();
-    }, 3000);
-
-    return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documents]);
+  useDocumentEvents({
+    workspaceId: activeWorkspaceId,
+    knowledgeBaseId: id,
+    enabled: Boolean(activeWorkspaceId && id) && hasProcessingDocs,
+    onSnapshot: (snapshotDocs) => {
+      setDocuments((prev) => applyDocumentSnapshot(prev, snapshotDocs));
+    },
+    onCreated: (event) => {
+      setDocuments((prev) => mergeDocumentEvent(prev, event));
+    },
+    onUpdated: (event) => {
+      setDocuments((prev) => mergeDocumentEvent(prev, event));
+    },
+    onDeleted: (event) => {
+      setDocuments((prev) => mergeDocumentEvent(prev, event));
+    },
+  });
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

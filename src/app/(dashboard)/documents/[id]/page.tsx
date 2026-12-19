@@ -28,7 +28,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ErrorState } from "@/components/ui/error-state";
 import { IconButton } from "@/components/ui/icon-button";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useDocumentEvents } from "@/hooks/use-document-events";
+import {
+  getDocumentProgress,
+  isDocumentProcessing,
+} from "@/lib/document-status";
 import { useWorkspaceStore } from "@/store/workspace-store";
 import {
   formatDate,
@@ -188,6 +194,26 @@ export default function DocumentPreviewPage({
       .finally(() => setLoading(false));
   }, [documentId]);
 
+  useDocumentEvents({
+    workspaceId: doc?.workspaceId ?? activeWorkspaceId,
+    documentId: doc?.id ?? documentId,
+    enabled: Boolean(doc?.id && isDocumentProcessing(doc)),
+    onSnapshot: (snapshotDocs) => {
+      const fresh = snapshotDocs.find((item) => item.id === documentId);
+      if (!fresh) return;
+      setDoc((prev: typeof doc) => (prev ? { ...prev, ...fresh } : prev));
+    },
+    onUpdated: (event) => {
+      if (event.documentId !== documentId || !event.document) return;
+      setDoc((prev: typeof doc) => (prev ? { ...prev, ...event.document } : prev));
+    },
+    onDeleted: (event) => {
+      if (event.documentId !== documentId) return;
+      setError("This document was deleted.");
+      setDoc(null);
+    },
+  });
+
   if (loading) {
     return (
       <PageContainer className="flex h-full flex-col gap-4">
@@ -325,6 +351,31 @@ export default function DocumentPreviewPage({
           </DropdownMenu>
         </div>
       </header>
+
+      {doc && isDocumentProcessing(doc) ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 flex-col gap-2 rounded-lg border border-warning/25 bg-warning-soft p-3 text-xs text-warning-foreground"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2 font-medium">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              {doc.currentStep || "Queued for processing…"}
+            </span>
+            <span className="font-medium tabular-nums">
+              {getDocumentProgress(doc)}%
+            </span>
+          </div>
+          <Progress
+            value={getDocumentProgress(doc)}
+            indeterminate={getDocumentProgress(doc) === 0}
+            aria-label={`Processing progress: ${getDocumentProgress(doc)}%`}
+            className="h-1.5"
+            indicatorClassName="bg-warning"
+          />
+        </div>
+      ) : null}
 
       {doc.errorMessage ? (
         <div

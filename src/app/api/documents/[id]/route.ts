@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { auth } from '@/auth';
 import { isInternalServiceRequest } from '@/lib/authz';
+import { publishDocumentEvent } from '@/lib/document-events';
 
 export async function GET(
   req: Request,
@@ -131,8 +132,8 @@ export async function PATCH(
       ...(internalRequest && typeof status === 'string' && { status }),
       ...(internalRequest && typeof chunkCount === 'number' && { chunkCount }),
       ...(internalRequest && typeof embeddingModel === 'string' && { embeddingModel }),
-      ...(internalRequest && typeof errorMessage === 'string' && { errorMessage }),
-      ...(internalRequest && typeof currentStep === 'string' && { currentStep }),
+      ...(internalRequest && (typeof errorMessage === 'string' || errorMessage === null) && { errorMessage }),
+      ...(internalRequest && (typeof currentStep === 'string' || currentStep === null) && { currentStep }),
       ...(internalRequest && typeof progress === 'number' && { progress }),
       ...(internalRequest && typeof summary === 'string' && { summary }),
       ...(internalRequest && suggestedQuestions !== undefined && { suggestedQuestions }),
@@ -146,6 +147,13 @@ export async function PATCH(
     const document = await db.document.update({
       where: { id: documentId },
       data: updateData,
+    });
+
+    await publishDocumentEvent({
+      type: 'updated',
+      workspaceId: document.workspaceId,
+      documentId: document.id,
+      document,
     });
 
     return NextResponse.json({ success: true, document });
@@ -184,6 +192,13 @@ export async function DELETE(
     // Delete the document (cascade delete citations etc should be handled by Prisma schema)
     await db.document.delete({
       where: { id: documentId }
+    });
+
+    await publishDocumentEvent({
+      type: 'deleted',
+      workspaceId: document.workspaceId,
+      documentId: document.id,
+      knowledgeBaseId: document.knowledgeBaseId,
     });
 
     return NextResponse.json({ success: true });
